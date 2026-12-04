@@ -361,7 +361,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     Log.w(TAG, "render error: " + e.getMessage());
                 } finally {
                     if (canvas != null) {
-                        try { mHolder.unlockCanvasToWindow(canvas); } catch (Exception ignored) { }
+                        try { mHolder.unlockCanvasAndPost(canvas); } catch (Exception ignored) { }
                     }
                 }
 
