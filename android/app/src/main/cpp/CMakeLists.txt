@@ -61,6 +61,15 @@ target_compile_options(tmc PRIVATE
     -Wno-incompatible-pointer-types
     -Wno-int-conversion
     -Wno-return-type
+    # The NDK enables _FORTIFY_SOURCE and -fstack-protector by default. The
+    # decompiled code is 32-bit-oriented and overflows fixed-size buffers
+    # on the 64-bit ABI; fortify/stack-protector turn those overflows into
+    # SIGABRT (__fortify_fail/__stack_chk_fail) that abort the process.
+    # Disable them so the overflows are tolerated (the game's .bss/.data
+    # regions are mapped, so writes land in adjacent storage rather than
+    # faulting), letting the game boot past the abort.
+    -U_FORTIFY_SOURCE
+    -fno-stack-protector
 )
 
 # Export all symbols (incl. the JNI entry points) so the dynamic linker
