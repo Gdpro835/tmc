@@ -24,10 +24,14 @@
  */
 #include <jni.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unwind.h>
+
+#include <android/log.h>
 
 #include "gba_hw.h"
 #include "ppu.h"
@@ -37,6 +41,56 @@ extern void AgbMain(void);
 
 #define TMC_WIDTH  PORT_SCREEN_WIDTH
 #define TMC_HEIGHT PORT_SCREEN_HEIGHT
+#define TMC_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "tmc", __VA_ARGS__)
+
+/* ---- crash diagnostics -------------------------------------------------
+ * Log the faulting address and a raw backtrace to logcat so a native crash
+ * can be pinpointed. The NDK has no execinfo/backtrace, but it provides
+ * _Unwind_Backtrace via <unwind.h>. */
+struct CrashCtx {
+    void* frames[32];
+    int   count;
+};
+
+static _Unwind_Reason_Code crashTrace(struct _Unwind_Context* ctx, void* arg) {
+    struct CrashCtx* c = (struct CrashCtx*)arg;
+    if (c->count < 32) {
+        c->frames[c->count++] = (void*)_Unwind_GetIP(ctx);
+    }
+    return _URC_NO_REASON;
+}
+
+static void sigHandler(int sig, siginfo_t* si, void* ctx) {
+    (void)ctx;
+    TMC_LOGE("tmc: signal %d, fault addr=%p (EWRAM=%p IWRAM=%p VRAM=%p "
+             "OAM=%p PLTT=%p I/O=%p)",
+             sig, si->si_addr,
+             (void*)gEwram, (void*)gIwram, (void*)gVram,
+             (void*)gOam, (void*)gPltt, (void*)gIoRegs);
+
+    struct CrashCtx c;
+    c.count = 0;
+    _Unwind_Backtrace(crashTrace, &c);
+    TMC_LOGE("tmc: backtrace (%d frames):", c.count);
+    for (int i = 0; i < c.count; i++) {
+        TMC_LOGE("    #%d  %p", i, c.frames[i]);
+    }
+
+    /* Restore the default handler and re-raise so the process terminates
+     * with the original signal (visible in logcat / tombstone). */
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static void installCrashHandlers(void) {
+    struct sigaction sa;
+    sa.sa_sigaction = sigHandler;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGABRT, &sa, NULL);
+    sigaction(SIGBUS,  &sa, NULL);
+}
 
 /* ---- framebuffer (RGBA8888) + access mutex ---- */
 static uint8_t  sRgba[TMC_WIDTH * TMC_HEIGHT * 4];
@@ -88,6 +142,10 @@ JNIEXPORT jint JNICALL Java_org_tmc_TmcNative_nativeInit(
         return -1;
     }
 
+    /* Install crash handlers first, so any fault (including during init)
+     * produces a useful logcat backtrace. */
+    installCrashHandlers();
+
     const char* romStr = (romPath != NULL)
         ? (*env)->GetStringUTFChars(env, romPath, NULL) : NULL;
     const char* eepStr = (eepromPath != NULL)
@@ -101,11 +159,12 @@ JNIEXPORT jint JNICALL Java_org_tmc_TmcNative_nativeInit(
     uint32_t romSize = 0;
     uint8_t* rom = loadFile(romStr, &romSize);
     if (rom == NULL) {
-        fprintf(stderr, "tmc: cannot load ROM '%s'\n", romStr);
+        TMC_LOGE("tmc: cannot load ROM '%s'", romStr);
         if (romPath != NULL) (*env)->ReleaseStringUTFChars(env, romPath, romStr);
         if (eepStr != NULL) (*env)->ReleaseStringUTFChars(env, eepromPath, eepStr);
         return -3;
     }
+    TMC_LOGE("tmc: loaded %u-byte ROM '%s'", romSize, romStr);
 
     /* Map the GBA address space at its real addresses. */
     Port_HwInit();
@@ -122,6 +181,8 @@ JNIEXPORT jint JNICALL Java_org_tmc_TmcNative_nativeInit(
         Port_EepromInit("tmc_eeprom.bin");
     }
     if (romPath != NULL) (*env)->ReleaseStringUTFChars(env, romPath, romStr);
+
+    TMC_LOGE("tmc: entering AgbMain on game thread");
 
     /* Start the game on its own thread. */
     if (pthread_create(&sGameThread, NULL, runGame, NULL) != 0) {

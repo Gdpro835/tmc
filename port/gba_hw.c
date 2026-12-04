@@ -8,6 +8,7 @@
 
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
@@ -15,6 +16,14 @@
 
 #include "gba/io_reg.h"
 #include "gba/macro.h"
+
+/* Portable error logging: logcat on Android, stderr on the desktop. */
+#ifdef __ANDROID__
+#include <android/log.h>
+#define PORT_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "tmc", __VA_ARGS__)
+#else
+#define PORT_LOGE(...) fprintf(stderr, __VA_ARGS__)
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Memory regions                                                      */
@@ -43,6 +52,8 @@ static u32 sRomSize;
 static u8* mapFixed(u32 addr, size_t size, int prot) {
     void* p = mmap((void*)(uintptr_t)addr, size, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
     if (p == MAP_FAILED) {
+        PORT_LOGE("tmc: mmap(MAP_FIXED) failed at 0x%08lx size %zu",
+                  (unsigned long)addr, size);
         return NULL;
     }
     return (u8*)p;
@@ -53,6 +64,10 @@ void Port_SetRom(const u8* rom, u32 romSize) {
      * at 0x08000000 so absolute ROM reads work. */
     u8* p = mapFixed(0x08000000, (size_t)romSize, PROT_READ | PROT_WRITE);
     if (p == NULL) {
+        /* Absolute ROM reads (0x08xxxxxx) will not resolve without a fixed
+         * mapping; warn loudly so the crash is not mysterious. */
+        PORT_LOGE("tmc: ROM mmap at 0x08000000 failed; absolute ROM "
+                  "accesses will not work (host-buffer fallback only)");
         sRom = (u8*)rom; // fall back to the host buffer (no absolute ROM map)
         sRomSize = romSize;
         return;
@@ -436,6 +451,19 @@ void Port_HwInit(void) {
     gVram   = mapFixed(0x06000000, 0x18000, PROT_READ | PROT_WRITE);
     gOam    = mapFixed(0x07000000, 0x400,  PROT_READ | PROT_WRITE);
     gFlash  = mapFixed(0x0E000000, 0x10000, PROT_READ | PROT_WRITE);
+
+    /* A failed fixed mapping would make every raw absolute-address access
+     * fault; abort with a clear message instead of a mysterious NULL deref
+     * in memset() below. */
+    if (gEwram == NULL || gIwram == NULL || gIoRegs == NULL ||
+        gPltt == NULL || gVram == NULL || gOam == NULL || gFlash == NULL) {
+        PORT_LOGE("tmc: FATAL: one or more GBA memory regions could not be "
+                  "mapped at their fixed addresses (EWRAM=%p IWRAM=%p I/O=%p "
+                  "PLTT=%p VRAM=%p OAM=%p FLASH=%p)",
+                  (void*)gEwram, (void*)gIwram, (void*)gIoRegs,
+                  (void*)gPltt, (void*)gVram, (void*)gOam, (void*)gFlash);
+        abort();
+    }
 
     memset(gEwram, 0, 0x40000);
     memset(gIwram, 0, 0x9000);
