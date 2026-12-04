@@ -53,6 +53,14 @@ target_compile_options(tmc PRIVATE
     -fno-strict-aliasing -fno-builtin -fcommon
     -fPIC
     -DUSA -DENGLISH -DREVISION=0
+    # The decompiled code targets gcc, which treats the following as
+    # warnings (suppressed by -w). The NDK's clang treats them as hard
+    # errors in C mode, so downgrade them to keep the build green.
+    -Wno-implicit-function-declaration
+    -Wno-implicit-int
+    -Wno-incompatible-pointer-types
+    -Wno-int-conversion
+    -Wno-return-type
 )
 
 # Export all symbols (incl. the JNI entry points) so the dynamic linker
