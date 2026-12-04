@@ -105,7 +105,7 @@ typedef struct {
     u32 type2;
     u16 xPos;
     u16 yPos;
-    u32 spritePtr;
+    const void* spritePtr; /* Native port: a host pointer to the script (was a 32-bit ROM address on GBA). */
 } EntityData;
 
 typedef struct {

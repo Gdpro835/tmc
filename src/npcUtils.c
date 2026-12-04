@@ -279,7 +279,7 @@ u32 sub_0806F048(Entity* ent, u16* a2) {
 }
 
 u32 sub_0806F050(Entity* ent, u16* a2) {
-    (u16*)ent->child = a2 + 1;
+    ent->child = (struct Entity_*)(a2 + 1);
     ent->hitType = 0;
     return sub_0806EF88(ent);
 }

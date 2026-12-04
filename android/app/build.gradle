@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'org.tmc'
+    compileSdk 34
+    ndkVersion '29.0.14206865'
+
+    defaultConfig {
+        applicationId 'org.tmc'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1'
+
+        externalNativeBuild {
+            cmake {
+                // No C++ in this project, but the NDK links a C++ stdlib for
+                // the .so by default; c++_shared matches the reference port.
+                arguments '-DANDROID_STL=c++_shared'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                    'proguard-rules.pro'
+        }
+    }
+}

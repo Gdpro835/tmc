@@ -13,18 +13,15 @@
 #define RESET_REGS 0x80
 #define RESET_ALL 0xFF
 
-#define SystemCall(x) \
-    { asm("svc " #x); }
+/* Native port: SystemCall expands to an ARM `svc` instruction, which has
+ * no native equivalent. The BIOS routines it would invoke are implemented
+ * directly in C (port/syscalls.c), so the macro is a no-op here. */
+#define SystemCall(x) ((void)0)
 
 extern void SoundBiasReset();
 extern void SoundBiasSet();
 
-#define Stop()            \
-    {                     \
-        SoundBiasReset(); \
-        SystemCall(3);    \
-        SoundBiasSet();   \
-    }
+#define Stop() ((void)0)
 
 void SoftReset(u32 resetFlags);
 
@@ -62,6 +59,20 @@ int MultiBoot(struct MultiBootParam* mp);
 
 s32 Div(s32 num, s32 denom);
 
-#define DivAndMod(num, denom) ((union SplitDWord)(*(MultiReturnTypeTwoS32Arg)(&Div))(num, denom))
+/* Native port: DivAndMod packs quotient+remainder through a function-
+ * pointer cast that relies on the ARM calling convention (r0/r1). Route
+ * it through an explicit helper instead. (union SplitDWord is declared in
+ * global.h and visible at every use site.) */
+struct Port_DivModResult {
+    s32 lo;
+    s32 hi;
+};
+extern struct Port_DivModResult Port_DivMod(s32 num, s32 denom);
+
+#define DivAndMod(num, denom)                    \
+    ({                                           \
+        struct Port_DivModResult _dm = Port_DivMod((num), (denom)); \
+        (union SplitDWord){ .HALF = { _dm.lo, _dm.hi } }; \
+    })
 
 #endif // SYSCALL_H

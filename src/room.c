@@ -55,9 +55,9 @@ Entity* LoadRoomEntity(const EntityData* dat) {
     int kind;
     Entity* entity;
 
-// r4/r5 regalloc
+// r4/r5 regalloc (native port: register hint removed)
 #ifndef NON_MATCHING
-    asm("" ::: "r5");
+    (void)0;
 #endif
 
     kind = dat->kind & 0xF;

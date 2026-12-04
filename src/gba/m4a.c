@@ -553,7 +553,9 @@ void MPlayExtender(CgbChannel* cgbChans) {
 }
 
 void MusicPlayerJumpTableCopy(void) {
-    asm("swi 0x2A");
+    /* Native port: SWI 0x2A (jump-table copy) is a no-op; the M4A
+     * backend in the port layer owns jump-table setup. */
+    (void)0;
 }
 
 void ClearChain(void* x) {
@@ -1290,7 +1292,7 @@ void CgbSound(void) {
         if (channels->modify & CGB_CHANNEL_MO_PIT) {
             if (ch < 4 && (channels->type & TONEDATA_TYPE_FIX)) {
                 int dac_pwm_rate = REG_SOUNDBIAS_H;
-                asm("" ::: "r0");
+                (void)0; // native port: r0 register hint removed
                 if (dac_pwm_rate < 0x40) // if PWM rate = 32768 Hz
                     channels->frequency = (channels->frequency + 2) & 0x7fc;
                 else if (dac_pwm_rate < 0x80) // if PWM rate = 65536 Hz

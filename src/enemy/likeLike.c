@@ -221,9 +221,9 @@ void sub_0802805C(LikeLikeEntity* this) {
 }
 
 void LikeLike_ReleasePlayer(LikeLikeEntity* this) {
-// This matches but ugly
+// This matches but ugly (native port: fixed-register decl removed)
 #ifndef NON_MATCHING
-    register u32 tmp asm("r3");
+    u32 tmp;
 #else
     u32 tmp;
 #endif

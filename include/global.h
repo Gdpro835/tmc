@@ -71,7 +71,12 @@
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #define max(a, b) ((a) >= (b) ? (a) : (b))
 
-#define static_assert(cond) extern char assertion[(cond) ? 1 : -1]
+/* Native port: the GBA is a 32-bit platform (4-byte pointers) while the
+ * native build is 64-bit, so struct sizes intentionally differ. The
+ * compile-time size checks are disabled here; field access by name stays
+ * correct under either layout. (Re-enable strict checks if the port ever
+ * targets a 32-bit build matching the GBA ABI.) */
+#define static_assert(cond) typedef char port_static_assert_dummy[(cond) ? 1 : 1]
 
 #define super (&this->base)
 
@@ -98,7 +103,8 @@
 #if NON_MATCHING
 #define FORCE_REGISTER(var, reg) var
 #else
-#define FORCE_REGISTER(var, reg) register var asm(#reg)
+/* Native port: the ARM register-allocation hint is meaningless on x86. */
+#define FORCE_REGISTER(var, reg) var
 #endif
 
 #if NON_MATCHING
