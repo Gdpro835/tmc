@@ -13,7 +13,7 @@
 CC      ?= gcc
 CFLAGS  := -O2 -g -w -fno-strict-aliasing -fno-builtin -fcommon \
            -DUSA -DENGLISH -DREVISION=0 \
-           -Iport/include -Iinclude -Ibuild/native
+           -Iport/include -Iport -Iinclude -Ibuild/native
 LDFLAGS := -no-pie -rdynamic \
            -Wl,--section-start=.ewram_data=0x2000000 \
            -Wl,--section-start=.iwram_data=0x3000000 \

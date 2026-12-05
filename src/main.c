@@ -7,6 +7,7 @@
 
 #include "common.h"
 #include "game.h"
+#include "gba_hw.h" /* port: PORT_LOGE diagnostics */
 #include "interrupts.h"
 #include "message.h"
 #include "save.h"
@@ -109,15 +110,24 @@ static void InitOverlays(void) {
     REG_WAITCNT = WAITCNT_PREFETCH_ENABLE | WAITCNT_WS0_S_1 | WAITCNT_WS0_N_3;
     size = 0x3FFD0;
     MemClear(gUnk_02000030, size);
-    size = (u32)RAMFUNCS_END - (u32)sub_080B197C;
+    /* Port note: upstream sizes these copies from linker-placed symbols whose
+     * addresses are the real GBA ROM/IWRAM locations (see asm/src/intr.s,
+     * data/const/interrupts.s and linker.ld). In this port those symbols are
+     * 0x400-byte .bss stub arrays with arbitrary host addresses, so the
+     * address difference is meaningless (~4 GB as u32) and makes MemCopy run
+     * off the end of the stub -> SIGABRT on arm64. Use the absolute GBA
+     * addresses instead. */
+    size = 0x080B2CD8u - 0x080B197Cu; /* RAMFUNCS_END - sub_080B197C */
     if (size != 0) {
-        MemCopy(sub_080B197C, ram_sub_080B197C, size);
+        MemCopy((const void*)0x080B197Cu, (void*)0x030056F0u, size); /* ROM -> IWRAM */
     }
+    PORT_LOGE("tmc: InitOverlays ramfuncs size=%u", size);
 
-    size = (u32)gCopyToEndOfEwram_End - (u32)gCopyToEndOfEwram_Start;
+    size = 0x080B2CD8u - 0x080B2CD8u; /* gCopyToEndOfEwram_End - Start (both 0x080B2CD8) */
     if (size != 0) {
-        MemCopy(gCopyToEndOfEwram_Start, gEndOfEwram, size);
+        MemCopy((const void*)0x080B2CD8u, (void*)0x02038558u, size); /* ROM -> EWRAM */
     }
+    PORT_LOGE("tmc: InitOverlays ewram-tail size=%u", size);
 
     DispReset(0);
     EnableVBlankIntr();
