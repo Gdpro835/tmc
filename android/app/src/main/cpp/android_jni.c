@@ -96,6 +96,7 @@ static void installCrashHandlers(void) {
 static uint8_t  sRgba[TMC_WIDTH * TMC_HEIGHT * 4];
 static pthread_mutex_t sFbMutex = PTHREAD_MUTEX_INITIALIZER;
 static jobject  sRgbaBuffer = NULL; /* cached direct ByteBuffer wrapper */
+static unsigned sRenderFrames = 0;  /* diagnostics: frames copied to sRgba */
 
 /* ---- game thread ---- */
 static pthread_t sGameThread;
@@ -169,6 +170,11 @@ JNIEXPORT jint JNICALL Java_org_tmc_TmcNative_nativeInit(
     /* Map the GBA address space at its real addresses. */
     Port_HwInit();
 
+    /* Log host addresses of the shared static framebuffer objects so a crash
+     * fault addr can be mapped back to a specific object in the backtrace. */
+    TMC_LOGE("tmc: static addrs sRgba=%p sFbMutex=%p gFramebuffer=%p",
+             (void*)sRgba, (void*)&sFbMutex, (void*)gFramebuffer);
+
     /* Place the ROM at 0x08000000 (Port_SetRom copies it into the mapping). */
     Port_SetRom(rom, romSize);
     free(rom); /* Port_SetRom made its own copy */
@@ -202,6 +208,11 @@ JNIEXPORT void JNICALL Java_org_tmc_TmcNative_nativeSetKeys(
 
 /* Convert the RGB565 framebuffer to RGBA8888 under the frame lock. */
 static void copyFrameRgba(void) {
+    if (sRenderFrames < 30) {
+        TMC_LOGE("tmc: copyFrameRgba frame #%u (gFramebuffer=%p)",
+                 sRenderFrames, (void*)gFramebuffer);
+    }
+    sRenderFrames++;
     pthread_mutex_lock(&sFbMutex);
     for (int i = 0; i < TMC_WIDTH * TMC_HEIGHT; i++) {
         uint16_t c = gFramebuffer[i];

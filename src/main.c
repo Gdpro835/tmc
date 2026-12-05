@@ -36,24 +36,40 @@ void (*const sTaskHandlers[])(void) = {
 
 void AgbMain(void) {
     // Initialization
+    PORT_LOGE("tmc: AgbMain InitOverlays start");
     InitOverlays();
+    PORT_LOGE("tmc: AgbMain InitSound start");
     InitSound();
+    PORT_LOGE("tmc: AgbMain InitDMA start");
     InitDMA();
+    PORT_LOGE("tmc: AgbMain InitSaveData start");
     InitSaveData();
+    PORT_LOGE("tmc: AgbMain InitSaveHeader start");
     InitSaveHeader();
+    PORT_LOGE("tmc: AgbMain InitVBlankDMA start");
     InitVBlankDMA();
     gUnk_02000010.field_0x4 = 0xc1;
+    PORT_LOGE("tmc: AgbMain InitFade start");
     InitFade();
+    PORT_LOGE("tmc: AgbMain DmaCopy32/SetBrightness start");
     DmaCopy32(3, BG_PLTT, gPaletteBuffer, BG_PLTT_SIZE);
     SetBrightness(1);
+    PORT_LOGE("tmc: AgbMain MessageInitialize/ResetPalettes start");
     MessageInitialize();
     ResetPalettes();
     gRand = 0x1234567;
+    PORT_LOGE("tmc: AgbMain MemClear gMain start (size=%u)", (unsigned)sizeof(gMain));
     MemClear(&gMain, sizeof(gMain));
+    PORT_LOGE("tmc: AgbMain SetTask TASK_TITLE");
     SetTask(TASK_TITLE);
 
     // Game Loop
+    u32 loopN = 0;
     while (TRUE) {
+        if (loopN < 60) {
+            PORT_LOGE("tmc: AgbMain loop iter %u task=%d", loopN, (int)gMain.task);
+        }
+        loopN++;
         ReadKeyInput();
         if (SoftResetKeysPressed()) {
             DoSoftReset();
