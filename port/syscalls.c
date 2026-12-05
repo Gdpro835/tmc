@@ -23,6 +23,10 @@
 #include "gba/multi_boot.h"
 #include "gba/syscall.h"
 
+/* Diagnostic: log entry into each BIOS syscall so that if the process aborts
+ * during init, logcat shows the last syscall reached before the abort. */
+#define SYS_LOG(name) PORT_LOGE("tmc: syscall %s", name)
+
 /* The game's RNG state. Defined here (it lived in assembly in the ROM);
  * the asm Random() below is reimplemented natively. */
 u32 gRand;
@@ -84,6 +88,7 @@ u16 ArcTan2(s16 x, s16 y) {
 /* ------------------------------------------------------------------ */
 
 void CpuSet(const void* srcIn, void* destIn, u32 control) {
+    SYS_LOG("CpuSet");
     void* src = Port_MapAddr((u32)(uintptr_t)srcIn);
     void* dest = Port_MapAddr((u32)(uintptr_t)destIn);
     u32 unit = (control & CPU_SET_32BIT) ? 4 : 2;
@@ -102,6 +107,7 @@ void CpuSet(const void* srcIn, void* destIn, u32 control) {
 }
 
 void CpuFastSet(const void* srcIn, void* destIn, u32 control) {
+    SYS_LOG("CpuFastSet");
     void* src = Port_MapAddr((u32)(uintptr_t)srcIn);
     void* dest = Port_MapAddr((u32)(uintptr_t)destIn);
     u32 count = control & 0xFFFFF; // 32-bit units
@@ -223,10 +229,12 @@ static void lz77UnComp(const void* srcIn, void* destIn) {
 }
 
 void LZ77UnCompWram(const void* src, void* dest) {
+    SYS_LOG("LZ77UnCompWram");
     lz77UnComp(src, dest);
 }
 
 void LZ77UnCompVram(const void* src, void* dest) {
+    SYS_LOG("LZ77UnCompVram");
     lz77UnComp(src, dest);
 }
 
@@ -267,10 +275,12 @@ static void rlUnComp(const void* srcIn, void* destIn) {
 }
 
 void RLUnCompWram(const void* src, void* dest) {
+    SYS_LOG("RLUnCompWram");
     rlUnComp(src, dest);
 }
 
 void RLUnCompVram(const void* src, void* dest) {
+    SYS_LOG("RLUnCompVram");
     rlUnComp(src, dest);
 }
 
@@ -279,6 +289,7 @@ void RLUnCompVram(const void* src, void* dest) {
 /* ------------------------------------------------------------------ */
 
 void RegisterRamReset(u32 resetFlags) {
+    SYS_LOG("RegisterRamReset");
     if (resetFlags & RESET_EWRAM) {
         memset(gEwram, 0, sizeof(gEwram));
     }
@@ -324,6 +335,7 @@ int MultiBoot(struct MultiBootParam* mp) {
 /* ------------------------------------------------------------------ */
 
 void VBlankIntrWait(void) {
+    SYS_LOG("VBlankIntrWait");
     Port_ArmFrameDoneAndWait();
 }
 

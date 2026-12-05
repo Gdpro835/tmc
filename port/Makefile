@@ -37,9 +37,9 @@ all: $(TARGET)
 
 offsets: $(OFFSETS)
 
-$(OFFSETS): port/gen_offsets.py
+$(OFFSETS): port/gen_offsets_real.py
 	@mkdir -p $(OFFSETS_DIR)
-	python3 port/gen_offsets.py
+	python3 port/gen_offsets_real.py $(OFFSETS_DIR)
 
 $(TARGET): $(OBJS) $(OFFSETS)
 	@mkdir -p $(dir $@)
