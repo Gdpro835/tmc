@@ -17,13 +17,7 @@
 #include "gba/io_reg.h"
 #include "gba/macro.h"
 
-/* Portable error logging: logcat on Android, stderr on the desktop. */
-#ifdef __ANDROID__
-#include <android/log.h>
-#define PORT_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "tmc", __VA_ARGS__)
-#else
-#define PORT_LOGE(...) fprintf(stderr, __VA_ARGS__)
-#endif
+/* PORT_LOGE is defined in gba_hw.h. */
 
 /* ------------------------------------------------------------------ */
 /* Memory regions                                                      */

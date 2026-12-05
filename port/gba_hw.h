@@ -23,6 +23,17 @@
 #define PORT_GBA_HW_H
 
 #include "gba/types.h"
+#include <stdio.h>
+
+/* Portable error logging: logcat on Android, stderr on the desktop.
+ * Defined here (not in gba_hw.c) so every port translation unit
+ * (e.g. syscalls.c) can log through PORT_LOGE. */
+#ifdef __ANDROID__
+#include <android/log.h>
+#define PORT_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "tmc", __VA_ARGS__)
+#else
+#define PORT_LOGE(...) fprintf(stderr, __VA_ARGS__)
+#endif
 
 /* ---- Emulated memory regions (mmap'd at their real GBA addresses) ---- */
 extern u8* gEwram;   // 0x02000000, 256 KiB
