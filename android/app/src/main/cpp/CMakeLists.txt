@@ -102,5 +102,13 @@ target_link_options(tmc PRIVATE
 
 find_library(log-lib log)
 find_library(android-lib android)
+# dladdr (used by the crash handler for symbolization) lives in libc on
+# modern bionic; libdl is only needed on older platforms. Link it only
+# when the NDK actually ships it, otherwise a NOTFOUND target breaks the
+# configure/link step.
 find_library(dl-lib dl)
-target_link_libraries(tmc ${log-lib} ${android-lib} ${dl-lib} m)
+if(dl-lib)
+    target_link_libraries(tmc ${log-lib} ${android-lib} ${dl-lib} m)
+else()
+    target_link_libraries(tmc ${log-lib} ${android-lib} m)
+endif()
