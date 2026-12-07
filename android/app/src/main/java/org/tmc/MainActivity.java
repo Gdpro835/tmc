@@ -325,6 +325,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     private final class RenderThread extends Thread {
         private volatile boolean mRunning = true;
+        private int mFrames = 0;
 
         void quit() {
             mRunning = false;
@@ -336,14 +337,22 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             long frameIntervalNs = 1_000_000_000L / 60L;
             long next = System.nanoTime();
             while (mRunning && mHolder != null && mHolder.getSurface().isValid()) {
+                int n = mFrames++;
+                /* Step markers for the first 40 frames help pinpoint where
+                 * the render thread stalls or aborts in native code. */
+                boolean dbg = n < 40;
                 Canvas canvas = null;
                 try {
+                    if (dbg) Log.i(TAG, "render[" + n + "] lockCanvas");
                     canvas = mHolder.lockCanvas();
                     if (canvas != null) {
+                        if (dbg) Log.i(TAG, "render[" + n + "] lockCanvas ok");
                         ByteBuffer fb = TmcNative.nativeGetFrameRgba();
                         if (fb != null) {
+                            if (dbg) Log.i(TAG, "render[" + n + "] got fb");
                             fb.rewind();
                             mFrame.copyPixelsFromBuffer(fb);
+                            if (dbg) Log.i(TAG, "render[" + n + "] pixels copied");
 
                             int vw = canvas.getWidth();
                             int vh = canvas.getHeight();
@@ -355,13 +364,17 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                             int dy = (vh - dh) / 2;
                             canvas.drawBitmap(mFrame, null,
                                     new Rect(dx, dy, dx + dw, dy + dh), null);
+                            if (dbg) Log.i(TAG, "render[" + n + "] drew");
                         }
                     }
                 } catch (Exception e) {
                     Log.w(TAG, "render error: " + e.getMessage());
                 } finally {
                     if (canvas != null) {
-                        try { mHolder.unlockCanvasAndPost(canvas); } catch (Exception ignored) { }
+                        try {
+                            if (dbg) Log.i(TAG, "render[" + n + "] unlock");
+                            mHolder.unlockCanvasAndPost(canvas);
+                        } catch (Exception ignored) { }
                     }
                 }
 

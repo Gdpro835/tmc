@@ -30,6 +30,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unwind.h>
+#include <ucontext.h>
+#include <dlfcn.h>
 
 #include <android/log.h>
 
@@ -44,9 +46,10 @@ extern void AgbMain(void);
 #define TMC_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "tmc", __VA_ARGS__)
 
 /* ---- crash diagnostics -------------------------------------------------
- * Log the faulting address and a raw backtrace to logcat so a native crash
- * can be pinpointed. The NDK has no execinfo/backtrace, but it provides
- * _Unwind_Backtrace via <unwind.h>. */
+ * Log the faulting address, the crashing instruction pointer and a
+ * symbolized backtrace to logcat so a native crash can be pinpointed.
+ * The NDK has no execinfo/backtrace, but it provides _Unwind_Backtrace via
+ * <unwind.h>; dladdr resolves the global symbol nearest each IP. */
 struct CrashCtx {
     void* frames[32];
     int   count;
@@ -60,20 +63,50 @@ static _Unwind_Reason_Code crashTrace(struct _Unwind_Context* ctx, void* arg) {
     return _URC_NO_REASON;
 }
 
-static void sigHandler(int sig, siginfo_t* si, void* ctx) {
+/* Log one IP, resolving it with dladdr when possible. */
+static void symAt(int idx, uintptr_t ip) {
+    Dl_info info;
+    memset(&info, 0, sizeof(info));
+    if (ip != 0 && dladdr((void*)ip, &info) != 0 && info.dli_sname != NULL) {
+        TMC_LOGE("    #%d  %p  %s+0x%x", idx, (void*)ip, info.dli_sname,
+                 (unsigned)(ip - (uintptr_t)info.dli_saddr));
+    } else {
+        TMC_LOGE("    #%d  %p  (no symbol)", idx, (void*)ip);
+    }
+}
+
+/* Extract the faulting program counter from the signal context. */
+static uintptr_t crashPc(void* ctx) {
+#if defined(__aarch64__)
+    return (uintptr_t)((ucontext_t*)ctx)->uc_mcontext.pc;
+#elif defined(__arm__)
+    return (uintptr_t)((ucontext_t*)ctx)->uc_mcontext.arm_pc;
+#elif defined(__i386__) || defined(__x86_64__)
+    return (uintptr_t)((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+#else
     (void)ctx;
-    TMC_LOGE("tmc: signal %d, fault addr=%p (EWRAM=%p IWRAM=%p VRAM=%p "
-             "OAM=%p PLTT=%p I/O=%p)",
-             sig, si->si_addr,
+    return 0;
+#endif
+}
+
+static void sigHandler(int sig, siginfo_t* si, void* ctx) {
+    char tname[64] = {0};
+    pthread_getname_np(pthread_self(), tname, sizeof(tname));
+    uintptr_t pc = crashPc(ctx);
+
+    TMC_LOGE("tmc: signal %d on thread '%s', fault addr=%p, crash pc=%p "
+             "(EWRAM=%p IWRAM=%p VRAM=%p OAM=%p PLTT=%p I/O=%p)",
+             sig, tname, si->si_addr, (void*)pc,
              (void*)gEwram, (void*)gIwram, (void*)gVram,
              (void*)gOam, (void*)gPltt, (void*)gIoRegs);
+    symAt(-1, pc);
 
     struct CrashCtx c;
     c.count = 0;
     _Unwind_Backtrace(crashTrace, &c);
     TMC_LOGE("tmc: backtrace (%d frames):", c.count);
     for (int i = 0; i < c.count; i++) {
-        TMC_LOGE("    #%d  %p", i, c.frames[i]);
+        symAt(i, (uintptr_t)c.frames[i]);
     }
 
     /* Restore the default handler and re-raise so the process terminates

@@ -102,4 +102,5 @@ target_link_options(tmc PRIVATE
 
 find_library(log-lib log)
 find_library(android-lib android)
-target_link_libraries(tmc ${log-lib} ${android-lib} m)
+find_library(dl-lib dl)
+target_link_libraries(tmc ${log-lib} ${android-lib} ${dl-lib} m)
