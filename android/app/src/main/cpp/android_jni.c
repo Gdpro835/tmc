@@ -90,13 +90,11 @@ static uintptr_t crashPc(void* ctx) {
 }
 
 static void sigHandler(int sig, siginfo_t* si, void* ctx) {
-    char tname[64] = {0};
-    pthread_getname_np(pthread_self(), tname, sizeof(tname));
     uintptr_t pc = crashPc(ctx);
 
-    TMC_LOGE("tmc: signal %d on thread '%s', fault addr=%p, crash pc=%p "
+    TMC_LOGE("tmc: signal %d, fault addr=%p, crash pc=%p "
              "(EWRAM=%p IWRAM=%p VRAM=%p OAM=%p PLTT=%p I/O=%p)",
-             sig, tname, si->si_addr, (void*)pc,
+             sig, si->si_addr, (void*)pc,
              (void*)gEwram, (void*)gIwram, (void*)gVram,
              (void*)gOam, (void*)gPltt, (void*)gIoRegs);
     symAt(-1, pc);
