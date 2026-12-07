@@ -57,6 +57,12 @@ const void* gGfxGroups[256];
  * each entry after the ROM is mapped. */
 const void* gPaletteGroups[256];
 
+/* Forward declarations: these are defined below Port_SetRom but called from
+ * it, so the NDK compiler needs explicit prototypes (implicit declarations
+ * conflict with the void return type). */
+void Port_InitGfxGroups(void);
+void Port_InitPaletteGroups(void);
+
 /* mmap a region at a fixed GBA address. Returns the mapping or NULL. */
 static u8* mapFixed(u32 addr, size_t size, int prot) {
     void* p = mmap((void*)(uintptr_t)addr, size, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
