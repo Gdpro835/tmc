@@ -42,6 +42,21 @@ u8* gFlash;   // 0x0E000000, 64 KiB flash (save data)
 static u8* sRom;
 static u32 sRomSize;
 
+/* gGfxGroups: ROM-backed table of GfxItem* pointers (declared as
+ * `extern const GfxItem* gGfxGroups[]` in the game code). The ROM table at
+ * 0x08100aa8 holds 139 entries of 4-byte GBA ROM addresses; on the host we
+ * need 8-byte pointers, so Port_InitGfxGroups copies and widens each entry
+ * after the ROM is mapped. Defined here (not in asm_stubs.c) so the linker
+ * resolves the game's extern reference to this real array. */
+const void* gGfxGroups[256];
+
+/* gPaletteGroups: ROM-backed table of PaletteGroup* pointers (declared as
+ * `extern const PaletteGroup* gPaletteGroups[]` in the game code). The ROM
+ * table at 0x080ff850 holds 208 entries of 4-byte GBA ROM addresses; on the
+ * host we need 8-byte pointers, so Port_InitPaletteGroups copies and widens
+ * each entry after the ROM is mapped. */
+const void* gPaletteGroups[256];
+
 /* mmap a region at a fixed GBA address. Returns the mapping or NULL. */
 static u8* mapFixed(u32 addr, size_t size, int prot) {
     void* p = mmap((void*)(uintptr_t)addr, size, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
@@ -54,21 +69,82 @@ static u8* mapFixed(u32 addr, size_t size, int prot) {
 }
 
 void Port_SetRom(const u8* rom, u32 romSize) {
-    /* The ROM is provided as a host buffer; copy it into a mapping placed
-     * at 0x08000000 so absolute ROM reads work. */
-    u8* p = mapFixed(0x08000000, (size_t)romSize, PROT_READ | PROT_WRITE);
-    if (p == NULL) {
-        /* Absolute ROM reads (0x08xxxxxx) will not resolve without a fixed
-         * mapping; warn loudly so the crash is not mysterious. */
+    /* The ROM is provided as a host buffer; copy it into mappings placed at
+     * the GBA cartridge ROM window bases so absolute ROM reads work. A
+     * 16 MiB cartridge is mirrored across 0x08000000, 0x0A000000 and
+     * 0x0C000000 on real hardware; the decompiled code (and DMA descriptors)
+     * addresses the upper mirrors, so map all three to the same image. */
+    u32 romBases[] = { 0x08000000u, 0x0A000000u, 0x0C000000u };
+    u8* primary = NULL;
+    for (size_t i = 0; i < sizeof(romBases) / sizeof(romBases[0]); i++) {
+        u8* p = mapFixed(romBases[i], (size_t)romSize, PROT_READ | PROT_WRITE);
+        if (p == NULL) {
+            PORT_LOGE("tmc: ROM mmap at 0x%08lx failed; ROM mirror %zu "
+                      "unmapped (absolute ROM accesses there will fault)",
+                      (unsigned long)romBases[i], i);
+            continue;
+        }
+        memcpy(p, rom, romSize);
+        if (i == 0) {
+            primary = p;
+        }
+    }
+    if (primary == NULL) {
+        /* Absolute ROM reads will not resolve without a fixed mapping; warn
+         * loudly so the crash is not mysterious. */
         PORT_LOGE("tmc: ROM mmap at 0x08000000 failed; absolute ROM "
                   "accesses will not work (host-buffer fallback only)");
         sRom = (u8*)rom; // fall back to the host buffer (no absolute ROM map)
         sRomSize = romSize;
         return;
     }
-    memcpy(p, rom, romSize);
-    sRom = p;
+    sRom = primary;
     sRomSize = romSize;
+
+    /* Initialize gGfxGroups from the ROM table at 0x08100aa8. The ROM holds
+     * 4-byte GBA pointers; widen each to a host pointer so the game's
+     * `gGfxGroups[group]` (8-byte load on x86-64/arm64) reads correctly. */
+    Port_InitGfxGroups();
+
+    /* Initialize gPaletteGroups from the ROM table at 0x080ff850 (same
+     * widening approach as gGfxGroups). */
+    Port_InitPaletteGroups();
+}
+
+void Port_InitGfxGroups(void) {
+    if (sRom == NULL) {
+        return;
+    }
+    /* ROM table at 0x08100aa8: 139 entries (entry 0 = NULL, then 138
+     * pointers to GfxItem arrays in ROM). */
+    const u32* romTable = (const u32*)(sRom + (0x08100aa8u - 0x08000000u));
+    for (int i = 0; i < 256; i++) {
+        u32 ptr = romTable[i];
+        if (ptr == 0 || ptr == 0xFFFFFFFF) {
+            gGfxGroups[i] = NULL;
+        } else {
+            /* GBA ROM pointer -> host pointer (ROM is mapped at 0x08000000). */
+            gGfxGroups[i] = (const void*)(uintptr_t)ptr;
+        }
+    }
+}
+
+void Port_InitPaletteGroups(void) {
+    if (sRom == NULL) {
+        return;
+    }
+    /* ROM table at 0x080ff850: 208 entries (entry 0 = NULL, then 207
+     * pointers to PaletteGroup arrays in ROM). */
+    const u32* romTable = (const u32*)(sRom + (0x080ff850u - 0x08000000u));
+    for (int i = 0; i < 256; i++) {
+        u32 ptr = romTable[i];
+        if (ptr == 0 || ptr == 0xFFFFFFFF) {
+            gPaletteGroups[i] = NULL;
+        } else {
+            /* GBA ROM pointer -> host pointer (ROM is mapped at 0x08000000). */
+            gPaletteGroups[i] = (const void*)(uintptr_t)ptr;
+        }
+    }
 }
 
 u32 Port_GetRomSize(void) {
@@ -110,6 +186,30 @@ static u32 dmaUnitSize(u16 ctrl) {
     return 2; // 16-bit
 }
 
+/* True if a 32-bit GBA address falls inside a region the port has mapped at
+ * its real address. Used by the DMA engine to skip (rather than fault on)
+ * descriptors that point outside the emulated address space. */
+static int isGbaMapped(u32 addr) {
+    struct { u32 base; u32 size; } regions[] = {
+        { 0x02000000u, 0x40000u }, /* EWRAM */
+        { 0x03000000u, 0x9000u },  /* IWRAM */
+        { 0x04000000u, 0x1000u },  /* I/O */
+        { 0x05000000u, 0x0400u },  /* palette */
+        { 0x06000000u, 0x18000u }, /* VRAM */
+        { 0x07000000u, 0x0400u },  /* OAM */
+        { 0x08000000u, sRomSize }, /* ROM window 0 */
+        { 0x0A000000u, sRomSize }, /* ROM window 1 (mirror) */
+        { 0x0C000000u, sRomSize }, /* ROM window 2 (mirror) */
+        { 0x0E000000u, 0x10000u }, /* FLASH */
+    };
+    for (size_t i = 0; i < sizeof(regions) / sizeof(regions[0]); i++) {
+        if (addr >= regions[i].base && addr < regions[i].base + regions[i].size) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* ---- EEPROM chip (backs the 0xD000000 window) ----
  *
  * The game bit-bangs the EEPROM over DMA3. Command streams written to
@@ -145,6 +245,18 @@ static u8 sEepromBitIdx;
 static u8 sEepromData[8];
 static u8 sEepromAddrBitsLeft;
 static int sEepromLastCmd; // for ack polling after writes
+
+/* The 0xD000000 EEPROM window is mmap'd in Port_HwInit. Direct accesses
+ * (e.g. REG_EEPROM = *(vu16*)0xd000000, used to poll the EEPROM status)
+ * read/write that mapping. eepromFeed/eepromRead keep it in sync with the
+ * emulated command stream by writing through eepromWindowSet. */
+static void eepromWindowSet(u16 v) {
+    volatile u8* w = (volatile u8*)(uintptr_t)0x0D000000u;
+    w[0] = (u8)(v & 0xFF);
+    w[1] = (u8)(v >> 8);
+    w[2] = (u8)(v & 0xFF);
+    w[3] = (u8)(v >> 8);
+}
 
 void Port_EepromSetConfig(u16 blocks, u8 addrWidth) {
     sEepromBlocks = blocks;
@@ -234,6 +346,7 @@ static void eepromFeed(u16 value) {
                 memcpy(sEepromBuf + block * 8, sEepromData, 8);
                 sEepromDirty = 1;
                 sEepromPhase = EEPROM_IDLE;
+                eepromWindowSet(0x0001); // write-complete ack for the poll
             }
             break;
 
@@ -245,29 +358,42 @@ static void eepromFeed(u16 value) {
 
 /* Produce one halfword read from the EEPROM window. */
 static u16 eepromRead(void) {
+    u16 v;
     if (sEepromPhase == EEPROM_READ_DATA) {
         if (sEepromBitIdx < 4) {
             sEepromBitIdx++;
-            return 0xFFFF; // junk
-        }
-        if (sEepromBitIdx < 68) {
+            v = 0xFFFF; // junk
+        } else if (sEepromBitIdx < 68) {
             u32 block = sEepromAddr & (sEepromBlocks - 1);
             u64 data = 0;
             memcpy(&data, sEepromBuf + block * 8, 8);
             u32 bitIdx = sEepromBitIdx - 4;
             u32 bit = (data >> (63 - bitIdx)) & 1;
             sEepromBitIdx++;
-            return bit ? 0x0001 : 0x0000;
+            v = bit ? 0x0001 : 0x0000;
+        } else {
+            sEepromPhase = EEPROM_IDLE;
+            v = 0xFFFF;
         }
-        sEepromPhase = EEPROM_IDLE;
-        return 0xFFFF;
+    } else if (sEepromPhase == EEPROM_IDLE && sEepromLastCmd == 0) {
+        // Ack poll after a completed write.
+        v = 0x0001;
+    } else {
+        v = 0xFFFF;
     }
+    eepromWindowSet(v);
+    return v;
+}
 
-    // Ack poll after a completed write.
-    if (sEepromPhase == EEPROM_IDLE && sEepromLastCmd == 0) {
-        return 0x0001;
-    }
-    return 0xFFFF;
+/* Public wrappers: the EEPROM command stream can be driven directly from
+ * host code (e.g. DMA3Transfer in the save system) without going through
+ * the DMA engine, whose 32-bit registers cannot hold a 64-bit host pointer. */
+void Port_EepromFeed(u16 value) {
+    eepromFeed(value);
+}
+
+u16 Port_EepromRead(void) {
+    return eepromRead();
 }
 
 static int inEepromWindow(u32 addr) {
@@ -289,6 +415,23 @@ void Port_RunDMA(void) {
         u32 len = cnt & 0xFFF;
         u32 unit = dmaUnitSize(ctrl);
         u32 nbytes = len * unit;
+
+        PORT_LOGE("tmc: DMA ch%d enable sad=0x%08lx dad=0x%08lx ctrl=0x%04x "
+                  "len=%u unit=%u nbytes=%u",
+                  ch, (unsigned long)sad, (unsigned long)dad, ctrl, len, unit,
+                  nbytes);
+
+        /* Skip descriptors whose endpoints fall outside the emulated address
+         * space: a raw access there would fault the host process. Log once
+         * per bad descriptor so the offending setup can be traced. */
+        if (!inEepromWindow(dad) && !inEepromWindow(sad) &&
+            (!isGbaMapped(sad) || !isGbaMapped(dad))) {
+            PORT_LOGE("tmc: DMA ch%d skipped (unmapped endpoint sad=0x%08lx "
+                      "dad=0x%08lx)", ch, (unsigned long)sad,
+                      (unsigned long)dad);
+            wr32(base + 8, cnt & ~(DMA_ENABLE << 16));
+            continue;
+        }
 
         if (inEepromWindow(dad)) {
             // DMA into the EEPROM window: feed the command stream.
@@ -429,6 +572,11 @@ void Port_ArmFrameDoneAndWait(void) {
     // the queued vblank DMA (palette/VRAM updates) for the next frame.
     Port_FireInterrupt(INTR_FLAG_VBLANK);
 
+    // Execute any DMA descriptors the vblank interrupt (or earlier code in
+    // the frame) queued. Port_RunDMA is also pumped by DmaWait, but running
+    // it once per frame covers async DMA that has no explicit DmaWait.
+    Port_RunDMA();
+
     // Render the frame the game just finished setting up.
     Port_PpuRender();
 }
@@ -445,6 +593,13 @@ void Port_HwInit(void) {
     gVram   = mapFixed(0x06000000, 0x18000, PROT_READ | PROT_WRITE);
     gOam    = mapFixed(0x07000000, 0x400,  PROT_READ | PROT_WRITE);
     gFlash  = mapFixed(0x0E000000, 0x10000, PROT_READ | PROT_WRITE);
+
+    /* EEPROM window (0xD000000, 4 bytes): mapped so direct accesses
+     * (REG_EEPROM polls) do not fault. eepromFeed/eepromRead keep the
+     * mapping in sync with the command stream via eepromWindowSet. */
+    if (mapFixed(0x0D000000, 4, PROT_READ | PROT_WRITE) == NULL) {
+        PORT_LOGE("tmc: FATAL: EEPROM window 0xD000000 could not be mapped");
+    }
 
     /* A failed fixed mapping would make every raw absolute-address access
      * fault; abort with a clear message instead of a mysterious NULL deref
@@ -468,4 +623,10 @@ void Port_HwInit(void) {
     memset(gFlash, 0xFF, 0x10000);
     memset(sTimerVal, 0, sizeof(sTimerVal));
     atomic_store(&sFrameDone, 0);
+    /* GBA reset value for KEYINPUT: all bits 1 = no key pressed (active-low).
+     * Without this, ReadKeyInput() computes ~0 & KEYS_MASK = all keys pressed,
+     * triggering DoSoftReset() -> SoftReset() which zeroes REG_IME/REG_IE and
+     * the vblank interrupt is never dispatched, so WaitForNextFrame spins
+     * forever. */
+    *(vu16*)(gIoRegs + REG_OFFSET_KEYINPUT) = (u16)KEYS_MASK;
 }

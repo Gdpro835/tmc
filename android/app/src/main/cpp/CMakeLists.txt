@@ -92,6 +92,12 @@ target_compile_options(tmc PRIVATE
 # in port/gba_hw.c, which is mapped at the real GBA addresses.
 target_link_options(tmc PRIVATE
     -rdynamic
+    # ROM-backed data symbols: resolve to their real ROM addresses so the
+    # game reads the actual gfx/palette data instead of zero-filled .bss
+    # stubs. gGfxGroups is excluded: its ROM table at 0x08100aa8 holds 4-byte
+    # GBA pointers but the host reads 8-byte pointers, so it is
+    # runtime-initialized with widening in Port_InitGfxGroups (port/gba_hw.c).
+    -Wl,--defsym=gGlobalGfxAndPalettes=0x085A2E80
 )
 
 find_library(log-lib log)

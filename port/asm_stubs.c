@@ -210,8 +210,10 @@ u8 gFixedTypeGfxData[0x400];
 u8 gFrameObjLists[0x400];
 u8 gFuseInfo[0x400];
 u8 gGFXSlots[0x400];
-u8 gGfxGroups[0x400];
-u8 gGlobalGfxAndPalettes[0x400];
+/* gGfxGroups: ROM-backed table of GfxItem* pointers @ 0x08100aa8.
+ * Runtime-initialized with widening in Port_InitGfxGroups (port/gba_hw.c). */
+/* gGlobalGfxAndPalettes: ROM-backed gfx+palette data @ 0x085A2E80.
+ * Resolved via --defsym (see port/Makefile / CMakeLists.txt). */
 u8 gHUD[0x400];
 u8 gInput[0x400];
 u8 gInteractableObjects[0x400];
@@ -238,7 +240,8 @@ u8 gOAMControls[0x400];
 u8 gOamCmd[0x400];
 u8 gPaletteBuffer[0x400];
 u8 gPaletteBufferBackup[0x400];
-u8 gPaletteGroups[0x400];
+/* gPaletteGroups: ROM-backed table of PaletteGroup* pointers @ 0x080ff850.
+ * Runtime-initialized with widening in Port_InitPaletteGroups (port/gba_hw.c). */
 u8 gPaletteList[0x400];
 u8 gPalette_549[0x400];
 u8 gPauseMenuOptions[0x400];
@@ -760,7 +763,7 @@ long ram_ClearAndUpdateEntities(void) { return 0; }
 long ram_CollideAll(void) { return 0; }
 long ram_DrawDirect(void) { return 0; }
 long ram_DrawEntities(void) { return 0; }
-u8 ram_MakeFadeBuff256[0x400];
+__attribute__((weak)) long ram_MakeFadeBuff256(void) { return 0; }
 long ram_UpdateEntities(void) { return 0; }
 long ram_sub_080ADA04(void) { return 0; }
 u8 ram_sub_080B197C[0x400];

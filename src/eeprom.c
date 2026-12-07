@@ -47,10 +47,32 @@ static void DMA3Transfer(const void* src, void* dest, u16 count) {
     temp = REG_WAITCNT & 0xf8ff;
     temp |= gEEPROMConfig->waitcnt; // configure wait state 2
     REG_WAITCNT = temp;
-    REG_DMA3SAD = (u32)src;
-    REG_DMA3DAD = (u32)dest;
-    REG_DMA3CNT = count | 0x80000000;        // enable dma
-    while ((REG_DMA3CNT_H & 0x8000) != 0) {} // wait for dma to finish
+
+    /* Direct host transfer. The EEPROM window (0xD000000) is not mapped as
+     * memory, and the DMA engine's 32-bit registers cannot hold a 64-bit host
+     * pointer (it would be truncated, producing an invalid address). So drive
+     * the EEPROM command stream directly instead of going through DMA3.
+     * `count` is in 16-bit units. */
+    u32 nbytes = (u32)count * 2u;
+    if ((uintptr_t)dest == 0x0D000000u) {
+        // Write to EEPROM: feed the command stream from the host source.
+        const u8* s = (const u8*)src;
+        for (u32 i = 0; i < nbytes; i += 2) {
+            u16 v;
+            memcpy(&v, s + i, 2);
+            Port_EepromFeed(v);
+        }
+    } else if ((uintptr_t)src == 0x0D000000u) {
+        // Read from EEPROM: produce the response into the host destination.
+        u8* d = (u8*)dest;
+        for (u32 i = 0; i < nbytes; i += 2) {
+            u16 v = Port_EepromRead();
+            memcpy(d + i, &v, 2);
+        }
+    } else {
+        // Plain copy (not expected for EEPROM, but keep it safe).
+        memcpy(dest, src, nbytes);
+    }
     REG_IME = IME_save;
 }
 

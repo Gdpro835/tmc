@@ -89,8 +89,8 @@ u16 ArcTan2(s16 x, s16 y) {
 
 void CpuSet(const void* srcIn, void* destIn, u32 control) {
     SYS_LOG("CpuSet");
-    void* src = Port_MapAddr((u32)(uintptr_t)srcIn);
-    void* dest = Port_MapAddr((u32)(uintptr_t)destIn);
+    void* src = (void*)(uintptr_t)srcIn;
+    void* dest = (void*)(uintptr_t)destIn;
     u32 unit = (control & CPU_SET_32BIT) ? 4 : 2;
     u32 count = control & 0x1FFFFF;
 
@@ -108,8 +108,8 @@ void CpuSet(const void* srcIn, void* destIn, u32 control) {
 
 void CpuFastSet(const void* srcIn, void* destIn, u32 control) {
     SYS_LOG("CpuFastSet");
-    void* src = Port_MapAddr((u32)(uintptr_t)srcIn);
-    void* dest = Port_MapAddr((u32)(uintptr_t)destIn);
+    void* src = (void*)(uintptr_t)srcIn;
+    void* dest = (void*)(uintptr_t)destIn;
     u32 count = control & 0xFFFFF; // 32-bit units
 
     if (control & CPU_FAST_SET_SRC_FIXED) {
@@ -168,7 +168,7 @@ void BgAffineSet(struct BgAffineSrcData* src, struct BgAffineDstData* dest, s32 
 }
 
 void ObjAffineSet(struct ObjAffineSrcData* src, void* destIn, s32 count, s32 offset) {
-    u16* dest = (u16*)Port_MapAddr((u32)(uintptr_t)destIn);
+    u16* dest = (u16*)(void*)(uintptr_t)destIn;
 
     /* Object affine matrices live in OAM itself: matrix i sits at
      * OAM + 6 + i*32 with pa/pb/pc/pd at byte offsets 0/8/16/24.
@@ -204,8 +204,8 @@ void ObjAffineSet(struct ObjAffineSrcData* src, void* destIn, s32 count, s32 off
 /* ------------------------------------------------------------------ */
 
 static void lz77UnComp(const void* srcIn, void* destIn) {
-    void* src = Port_MapAddr((u32)(uintptr_t)srcIn);
-    void* dest = Port_MapAddr((u32)(uintptr_t)destIn);
+    void* src = (void*)(uintptr_t)srcIn;
+    void* dest = (void*)(uintptr_t)destIn;
     const u8* s = (const u8*)src;
     u8* d = (u8*)dest;
 
@@ -243,8 +243,8 @@ void LZ77UnCompVram(const void* src, void* dest) {
 /* ------------------------------------------------------------------ */
 
 static void rlUnComp(const void* srcIn, void* destIn) {
-    void* src = Port_MapAddr((u32)(uintptr_t)srcIn);
-    void* dest = Port_MapAddr((u32)(uintptr_t)destIn);
+    void* src = (void*)(uintptr_t)srcIn;
+    void* dest = (void*)(uintptr_t)destIn;
     const u8* s = (const u8*)src;
     u8* d = (u8*)dest;
 
@@ -307,6 +307,10 @@ void RegisterRamReset(u32 resetFlags) {
     }
     if (resetFlags & RESET_REGS) {
         memset(gIoRegs, 0, sizeof(gIoRegs));
+        /* GBA reset value: KEYINPUT all 1s = no key pressed. Must be restored
+         * after zeroing I/O; otherwise all keys read as pressed and trigger a
+         * soft reset that zeroes REG_IME/REG_IE, hanging the vblank wait. */
+        *(vu16*)(gIoRegs + REG_OFFSET_KEYINPUT) = (u16)KEYS_MASK;
     }
     /* SIO / sound register ranges are part of the I/O file. */
 }

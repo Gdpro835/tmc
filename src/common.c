@@ -156,48 +156,38 @@ u32 ClearBit(void* src, u32 bit) {
 }
 
 void MemFill16(u32 value, void* dest, u32 size) {
-    DmaFill16(3, value, dest, size);
+    // Direct host fill. The original code routed this through the GBA DMA
+    // engine (DmaFill16), but the DMA descriptors hold 32-bit GBA addresses
+    // and the port passes host pointers (e.g. &tmp, stub-symbol addresses)
+    // that are not valid GBA addresses, so the emulated DMA would fault.
+    // The GBA memory regions are mmap'd at their real addresses, so a plain
+    // host fill works for both GBA and host destinations.
+    u8* d = (u8*)dest;
+    u16 v = (u16)value;
+    for (u32 i = 0; i + 1 < size; i += 2) {
+        memcpy(d + i, &v, 2);
+    }
+    if (size & 1) {
+        d[size - 1] = (u8)value;
+    }
 }
 
 void MemFill32(u32 value, void* dest, u32 size) {
-    DmaFill32(3, value, dest, size);
+    u8* d = (u8*)dest;
+    for (u32 i = 0; i + 3 < size; i += 4) {
+        memcpy(d + i, &value, 4);
+    }
+    for (u32 i = (size & ~3u); i < size; i++) {
+        d[i] = (u8)(value >> ((i & 3) * 8));
+    }
 }
 
 void MemClear(void* dest, u32 size) {
-    u32 zero = 0;
-
-    // alignment check
-    switch (((uintptr_t)dest | size) % 4) {
-        case 0:
-            MemFill32(0, dest, size);
-            break;
-        case 2:
-            MemFill16(0, dest, size);
-            break;
-        default:
-            do {
-                *(u8*)dest = zero;
-                dest++;
-                size--;
-            } while (size != 0);
-    }
+    memset(dest, 0, size);
 }
 
 void MemCopy(const void* src, void* dest, u32 size) {
-    switch (((uintptr_t)src | (uintptr_t)dest | size) % 4) {
-        case 0:
-            DmaCopy32(3, src, dest, size);
-            break;
-        case 2:
-            DmaCopy16(3, src, dest, size);
-            break;
-        default:
-            do {
-                *(u8*)dest = *(u8*)src;
-                src++;
-                dest++;
-            } while (--size);
-    }
+    memcpy(dest, src, size);
 }
 
 void ReadKeyInput(void) {

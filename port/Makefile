@@ -17,6 +17,7 @@ CFLAGS  := -O2 -g -w -fno-strict-aliasing -fno-builtin -fcommon \
 LDFLAGS := -no-pie -rdynamic \
            -Wl,--section-start=.ewram_data=0x2000000 \
            -Wl,--section-start=.iwram_data=0x3000000 \
+           -Wl,--defsym=gGlobalGfxAndPalettes=0x085A2E80 \
            -lm
 
 # All decompiled game C sources except the M4A engine (a silent stub

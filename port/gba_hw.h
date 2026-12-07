@@ -60,6 +60,10 @@ void Port_HwInit(void);
 /* ---- DMA ---- */
 void Port_RunDMA(void);
 
+/* ---- EEPROM command stream (direct, bypassing the DMA engine) ---- */
+void Port_EepromFeed(u16 value);
+u16 Port_EepromRead(void);
+
 /* ---- Timers / interrupts ---- */
 void Port_RunTimers(void);
 void Port_FireInterrupt(u16 flag);

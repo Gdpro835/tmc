@@ -167,11 +167,24 @@
 #define DmaClear16Defvars(dmaNum, dest, size) DmaClearDefvars(dmaNum, dest, size, 16)
 #define DmaClear32Defvars(dmaNum, dest, size) DmaClearDefvars(dmaNum, dest, size, 32)
 
+/* Port hook: the emulated DMA engine (port/gba_hw.c). DmaWait pumps it so
+ * that a DMA descriptor written by DmaCopy/DmaFill actually executes and
+ * its DMA_ENABLE bit clears — otherwise DmaWait would spin forever because
+ * there is no hardware DMA on the host. */
+extern void Port_RunDMA(void);
+
+/* Port hook: drive the EEPROM (0xD000000 window) command stream directly,
+ * bypassing the DMA engine whose 32-bit registers cannot hold a 64-bit host
+ * pointer (DMA3Transfer in the save system transfers to/from a host buffer). */
+extern void Port_EepromFeed(unsigned short value);
+extern unsigned short Port_EepromRead(void);
+
 #define DmaWait(DmaNo)                               \
     {                                                \
         vu32*(DmaCntp) = (vu32*)REG_ADDR_DMA##DmaNo; \
-        while (DmaCntp[2] & (DMA_ENABLE << 16))      \
-            ;                                        \
+        while (DmaCntp[2] & (DMA_ENABLE << 16)) {    \
+            Port_RunDMA();                           \
+        }                                            \
     }
 
 #define IntrEnable(flags)  \

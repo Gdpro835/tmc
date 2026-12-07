@@ -295,8 +295,10 @@ static void renderObjects(int mode) {
 
     u32 objVramBase = (mode >= 3) ? 0x14000 : 0x10000;
 
-    /* Reverse order: lower-indexed objects win priority ties. */
-    for (int i = 1023; i >= 0; i--) {
+    /* Reverse order: lower-indexed objects win priority ties. The GBA OAM
+     * holds 128 object entries (8 bytes each = 0x400 total); iterating
+     * more than that would read past the mapped OAM region and fault. */
+    for (int i = 127; i >= 0; i--) {
         u32 off = (u32)i * 8;
         u16 w0 = oamU16(off + 0);
         u16 w1 = oamU16(off + 2);

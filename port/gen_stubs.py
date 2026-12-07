@@ -39,8 +39,33 @@ def collect_header_text():
     return "\n".join(chunks)
 
 
+# Symbols that are declared as data (u32/u8) in the game headers but are
+# actually used as function-pointer targets (the overlay ARM code is copied
+# to IWRAM and called via &sym). These must be stubbed as functions, not
+# data arrays, otherwise calling them as functions segfaults.
+FUNC_OVERRIDES = {
+    "ram_MakeFadeBuff256",
+}
+
+# ROM-backed data symbols. These live in the ROM's .rodata and are accessed
+# by the game as arrays. They must NOT be stubbed as zero-filled .bss arrays
+# (which would yield NULL pointers / zero data); instead they are
+# runtime-initialized from their real ROM data in port/gba_hw.c (see
+# Port_InitGfxGroups / Port_InitPaletteGroups).
+# Excluded from stub generation so the runtime init is the sole definition.
+ROM_BACKED_SYMS = {
+    "gGfxGroups",             # table of GfxItem* pointers, ROM @ 0x08100aa8
+    "gPaletteGroups",         # table of PaletteGroup* pointers, ROM @ 0x080ff850
+    "gGlobalGfxAndPalettes", # gfx+palette data,        ROM @ 0x085A2E80
+}
+
+
 def classify(sym, header_text):
     """Return 'func' or 'var' for a symbol based on header declarations."""
+    if sym in FUNC_OVERRIDES:
+        return "func"
+    if sym in ROM_BACKED_SYMS:
+        return None  # skip — resolved via --defsym
     # Find the symbol as a whole word, then look at what follows.
     for m in re.finditer(r"\b" + re.escape(sym) + r"\b", header_text):
         rest = header_text[m.end():m.end() + 4]
@@ -89,17 +114,22 @@ def main():
                 "typedef unsigned int u32;\n"
                 "typedef signed int s32;\n\n")
         nfunc = nvar = 0
+        nskip = 0
         for s in syms:
             kind = classify(s, header_text)
+            if kind is None:
+                nskip += 1
+                continue
             if kind == "func":
-                f.write("long %s(void) { return 0; }\n" % s)
+                f.write("__attribute__((weak)) long %s(void) { return 0; }\n" % s)
                 nfunc += 1
             else:
-                f.write("u8 %s[0x400];\n" % s)
+                f.write("__attribute__((weak)) u8 %s[0x400];\n" % s)
                 nvar += 1
-        f.write("\n/* %d function stubs, %d variable stubs */\n" % (nfunc, nvar))
-    print("generated %d stubs (%d func, %d var) -> %s"
-          % (len(syms), nfunc, nvar, out))
+        f.write("\n/* %d function stubs, %d variable stubs, %d rom-backed (defsym) */\n"
+                % (nfunc, nvar, nskip))
+    print("generated %d stubs (%d func, %d var, %d rom-backed) -> %s"
+          % (len(syms), nfunc, nvar, nskip, out))
     return 0
 
 
